@@ -19,7 +19,7 @@ function Read-Window([string]$Markup) {
 }
 
 function Show-ErrorMessage([string]$Message) {
-    [Windows.MessageBox]::Show($Message, 'GS.SHADOW', 'OK', 'Error') | Out-Null
+    [Windows.MessageBox]::Show($Message, 'GS.Shadow.Folder', 'OK', 'Error') | Out-Null
 }
 
 function Compare-Password([Security.SecureString]$First, [Security.SecureString]$Second) {
@@ -45,11 +45,11 @@ function Read-SpyLogin {
     $gate = Read-Window @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="GS.SHADOW · Вход" Width="510" SizeToContent="Height" ResizeMode="NoResize"
+        Title="GS.Shadow.Folder · Вход" Width="510" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen" Background="#181025" Foreground="#F6EEFF"
         FontFamily="Segoe UI" FontSize="15">
   <StackPanel Margin="28">
-    <TextBlock Text="GS.SHADOW" FontSize="36" FontWeight="Bold" Foreground="#E8C4FF"/>
+    <TextBlock Text="GS.Shadow.Folder" FontSize="36" FontWeight="Bold" Foreground="#E8C4FF"/>
     <TextBlock Text="Войдите в локальный профиль или создайте свой." TextWrapping="Wrap" Margin="0,6,0,20" Foreground="#C6ACDD"/>
     <TextBlock Text="Логин (английскими буквами)"/>
     <TextBox x:Name="Login" MaxLength="32" Padding="8" Margin="0,5,0,12"/>
@@ -115,7 +115,7 @@ function Read-SpyLogin {
             }
             $response.Profile = & $openProfile $loginBox.Text $password -Create:$Create -Roots $roots -DefaultRoot $default -BackupDirectory $backup -Hint $hintField.Text.Trim()
             if ($FromBackup) {
-                $null = [Windows.MessageBox]::Show($gate, 'Аккаунт открыт. Чтобы вернуть контейнеры на выбранный диск, нажмите «Восстановить из копии» и выберите эту же папку.', 'GS.SHADOW', 'OK', 'Information')
+                $null = [Windows.MessageBox]::Show($gate, 'Аккаунт открыт. Чтобы вернуть контейнеры на выбранный диск, нажмите «Восстановить из копии» и выберите эту же папку.', 'GS.Shadow.Folder', 'OK', 'Information')
             }
             $gate.DialogResult = $true
         } catch {
@@ -141,7 +141,7 @@ function Read-SpyLogin {
         $registration.Visibility = if ($mode.Create) { 'Visible' } else { 'Collapsed' }
         $signIn.Content = if ($mode.Create) { 'Создать' } else { 'Войти' }
         $register.Content = if ($mode.Create) { 'Назад ко входу' } else { 'Создать аккаунт' }
-        $gate.Title = if ($mode.Create) { 'GS.SHADOW · Новый аккаунт' } else { 'GS.SHADOW · Вход' }
+        $gate.Title = if ($mode.Create) { 'GS.Shadow.Folder · Новый аккаунт' } else { 'GS.Shadow.Folder · Вход' }
         $backupLogin.Visibility = 'Collapsed'
         $loginHint.Visibility = 'Collapsed'
         $notice.Text = ''
@@ -285,7 +285,7 @@ function Select-VaultFolder([string]$Title) {
 }
 
 function Show-VaultMessage([string]$Message) {
-    [Windows.MessageBox]::Show($window, $Message, 'GS.SHADOW', 'OK', 'Information') | Out-Null
+    [Windows.MessageBox]::Show($window, $Message, 'GS.Shadow.Folder', 'OK', 'Information') | Out-Null
 }
 
 function Start-VaultTransfer([string]$Mode, [string]$Destination, [string]$BackupDirectory) {
@@ -359,11 +359,76 @@ function Invoke-SpyAutoLock {
     if ($null -ne $transfer) { return }
     try { Lock-SpySession $store }
     catch {
-        $lockedStatus.Text = 'Хранилища ещё отключаются. GS.SHADOW повторяет попытку.'
+        $lockedStatus.Text = 'Хранилища ещё отключаются. GS.Shadow.Folder повторяет попытку.'
         return
     }
     $autoLockTimer.Stop()
     $script:restartLogin = $true
+    $window.Close()
+}
+
+# --- Обновления через GitHub Releases --------------------------------------------
+$shadowRepo = 'Grubaka/GS.Shadow.Folder'
+$appVersion = '0'
+try { $appVersion = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'version.txt'))).Trim() } catch { }
+
+# Последний выпуск: версия, описание, ссылка на установщик и его SHA-256. $null — выпусков нет.
+function Get-ShadowRelease {
+    # param внутри тела: тот же текст запускается и в фоновом потоке
+    param([string]$Repo, [string]$Version)
+    $ErrorActionPreference = 'Stop'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $headers = @{ 'User-Agent' = "GS.Shadow.Folder/$Version"; 'Accept' = 'application/vnd.github+json' }
+    try { $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $headers -TimeoutSec 20 }
+    catch {
+        $resp = $_.Exception.PSObject.Properties['Response']
+        if ($resp -and $resp.Value -and [int]$resp.Value.StatusCode -eq 404) { return $null }
+        throw
+    }
+    $setup = $null; $shaUrl = $null
+    foreach ($a in @($r.assets)) {
+        if ($a.name -eq 'GS.Shadow.Folder-Setup.exe') { $setup = $a }
+        elseif ($a.name -eq 'GS.Shadow.Folder-Setup.exe.sha256') { $shaUrl = $a.browser_download_url }
+    }
+    if ($null -eq $setup) { return $null }
+    $sha = $null
+    $digest = $setup.PSObject.Properties['digest']
+    if ($digest -and "$($digest.Value)" -like 'sha256:*') { $sha = "$($digest.Value)".Substring(7).ToLowerInvariant() }
+    elseif ($shaUrl) { $sha = ((Invoke-RestMethod -Uri $shaUrl -Headers $headers -TimeoutSec 20) -split '\s+')[0].ToLowerInvariant() }
+    $number = [decimal]0
+    $null = [decimal]::TryParse(([string]$r.tag_name).TrimStart('v', 'V'), [Globalization.NumberStyles]::Number, [Globalization.CultureInfo]::InvariantCulture, [ref]$number)
+    [pscustomobject]@{ Tag = ([string]$r.tag_name).TrimStart('v', 'V'); Number = $number; Notes = [string]$r.body; Url = $setup.browser_download_url; Sha256 = $sha }
+}
+
+function Test-ShadowNewer($Release) {
+    if ($null -eq $Release) { return $false }
+    $mine = [decimal]0
+    $null = [decimal]::TryParse($appVersion, [Globalization.NumberStyles]::Number, [Globalization.CultureInfo]::InvariantCulture, [ref]$mine)
+    $Release.Number -gt $mine
+}
+
+# Кнопка «Проверить обновления»: спросить, скачать, проверить, установить и перезапуститься
+function Invoke-ShadowUpdate {
+    $release = Get-ShadowRelease $shadowRepo $appVersion
+    if (-not (Test-ShadowNewer $release)) { Show-VaultMessage "У вас последняя версия: $appVersion."; return }
+    if ($store.Open.Count) { throw "Доступна версия $($release.Tag). Сначала отключите все хранилища, затем нажмите кнопку обновления снова." }
+    $notes = $release.Notes.Trim()
+    if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '…' }
+    $nl = [Environment]::NewLine
+    $text = "Доступна новая версия: $($release.Tag) (у вас $appVersion).$nl$nl" +
+        $(if ($notes) { "Что нового:$nl$notes$nl$nl" } else { '' }) +
+        "Обновить сейчас? Программа закроется, установит обновление и откроется снова. Профили и хранилища не затрагиваются."
+    if ([Windows.MessageBox]::Show($window, $text, 'GS.Shadow.Folder', 'YesNo', 'Question') -ne 'Yes') { return }
+    if (-not $release.Sha256) { throw 'У выпуска нет контрольной суммы — обновление отменено.' }
+    $file = Join-Path ([IO.Path]::GetTempPath()) ('GS.Shadow.Folder-Setup-' + $release.Tag + '.exe')
+    $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try { Invoke-WebRequest -Uri $release.Url -OutFile $file -UseBasicParsing -Headers @{ 'User-Agent' = "GS.Shadow.Folder/$appVersion" } -TimeoutSec 120 }
+    finally { $ProgressPreference = $old }
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $release.Sha256) {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        throw 'Скачанный файл не прошёл проверку контрольной суммы. Обновление отменено.'
+    }
+    Start-Process -FilePath $file -ArgumentList ('/update "{0}"' -f $PSScriptRoot)
     $window.Close()
 }
 
@@ -395,7 +460,7 @@ try {
     $window = Read-Window @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="GS.SHADOW" Width="960" Height="640" MinWidth="770" MinHeight="530"
+        Title="GS.Shadow.Folder" Width="1280" Height="760" MinWidth="1100" MinHeight="620"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14"
         Background="#150F20" Foreground="#F5EBFF">
   <Window.Resources>
@@ -456,19 +521,22 @@ try {
       </Setter>
     </Style>
   </Window.Resources>
-  <Grid Margin="20">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="26*"/><ColumnDefinition Width="74*"/></Grid.ColumnDefinitions>
-   <Border Grid.Column="0" Background="#231434" BorderBrush="#473160" BorderThickness="1" CornerRadius="14" Margin="0,0,18,0" Padding="12">
-    <Grid>
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <Image x:Name="BrandMark" Width="64" Height="64" HorizontalAlignment="Left"/>
-      <Image x:Name="SpyCharacter" Grid.Row="1" Stretch="Uniform" Margin="0,8,0,0"/>
-    </Grid>
-   </Border>
-   <DockPanel Grid.Column="1" x:Name="VaultPanel">
+  <Grid>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="440"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <!-- Слева во всю высоту — грифон из частиц -->
+   <Grid x:Name="CharacterArea" Grid.Column="0" Background="#1B1128">
+     <Image x:Name="SpyCharacter" Stretch="Uniform" Margin="10"/>
+   </Grid>
+   <DockPanel Grid.Column="1" x:Name="VaultPanel" Margin="26,20,22,20">
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-      <TextBlock Text="GS.SHADOW" FontSize="38" FontWeight="Bold" Foreground="#E4B6FF"/>
-      <TextBlock x:Name="ProfileName" Foreground="#C8B0DD" Margin="0,2,0,8"/>
+      <TextBlock Text="GS.Shadow.Folder" FontSize="38" FontWeight="Bold" Foreground="#E4B6FF"/>
+      <DockPanel Margin="0,2,0,8">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <TextBlock x:Name="VersionLabel" Foreground="#9E86B5" FontSize="12" VerticalAlignment="Center" Margin="12,0,8,0"/>
+          <Button x:Name="CheckUpdates" Content="Проверить обновления" FontSize="12" Padding="9,3"/>
+        </StackPanel>
+        <TextBlock x:Name="ProfileName" Foreground="#C8B0DD" VerticalAlignment="Center"/>
+      </DockPanel>
       <WrapPanel>
         <TextBlock Text="Диск хранения" VerticalAlignment="Center" Margin="0,0,9,0"/>
         <ComboBox x:Name="StorageDrive" MinWidth="86" Margin="0,0,8,0"/>
@@ -507,7 +575,7 @@ try {
       </ListView.View>
     </ListView>
    </DockPanel>
-   <TextBlock x:Name="LockedStatus" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
+   <TextBlock x:Name="LockedStatus" Grid.Column="1" Margin="26,0,22,0" Visibility="Collapsed" VerticalAlignment="Center"
               Text="Время сеанса истекло. Отключаем хранилища…" TextWrapping="Wrap"
               FontSize="23" Foreground="#E4B6FF"/>
   </Grid>
@@ -516,12 +584,31 @@ try {
     $iconPath = Join-Path $PSScriptRoot 'GS.SecretFolder-Detective-Safe.png'
     if ([IO.File]::Exists($iconPath)) {
         $window.Icon = [Windows.Media.Imaging.BitmapImage]::new([Uri]::new($iconPath))
-        $window.FindName('BrandMark').Source = $window.Icon
     }
     $characterPath = Join-Path $PSScriptRoot 'GS.SHADOW-Character.png'
     if ([IO.File]::Exists($characterPath)) {
-        $window.FindName('SpyCharacter').Source = [Windows.Media.Imaging.BitmapImage]::new([Uri]::new($characterPath))
+        # Анимированный грифон из частиц; если не получилось — обычная картинка
+        $griffinDll = Join-Path $PSScriptRoot 'GS.Shadow.Griffin.dll'
+        $animated = $false
+        if ([IO.File]::Exists($griffinDll)) {
+            try {
+                Add-Type -AssemblyName System.Drawing, WindowsFormsIntegration
+                Add-Type -Path $griffinDll
+                $griffinHost = [Windows.Forms.Integration.WindowsFormsHost]::new()
+                $griffinHost.Child = [GSShadow.ShadowGriffin]::new([Drawing.Bitmap]::new($characterPath))
+                $area = $window.FindName('CharacterArea')
+                $area.Children.Clear()
+                $null = $area.Children.Add($griffinHost)
+                $animated = $true
+            } catch { $animated = $false }
+        }
+        if (-not $animated) {
+            $window.FindName('SpyCharacter').Source = [Windows.Media.Imaging.BitmapImage]::new([Uri]::new($characterPath))
+        }
     }
+    $window.FindName('VersionLabel').Text = 'Версия ' + $appVersion
+    $updateButton = $window.FindName('CheckUpdates')
+    $updateButton.Add_Click({ Invoke-WindowAction { Invoke-ShadowUpdate } })
     $panel = $window.FindName('VaultPanel')
     $lockedStatus = $window.FindName('LockedStatus')
     $list = $window.FindName('VaultList')
@@ -707,9 +794,33 @@ try {
     })
     Update-VaultList
 
+    # Тихая проверка обновлений в фоне: если есть новая версия — кнопка подсветится
+    $updateCheck = $null
+    if (-not $SelfTest) {
+        try {
+            $checker = [PowerShell]::Create()
+            $null = $checker.AddScript((Get-Item function:Get-ShadowRelease).ScriptBlock.ToString()).AddArgument($shadowRepo).AddArgument($appVersion)
+            $updateCheck = @{ Worker = $checker; Pending = $checker.BeginInvoke() }
+            $updateTimer = [Windows.Threading.DispatcherTimer]::new()
+            $updateTimer.Interval = [TimeSpan]::FromSeconds(1)
+            $updateTimer.Add_Tick({
+                if (-not $updateCheck.Pending.IsCompleted) { return }
+                $updateTimer.Stop()
+                try {
+                    $found = @($updateCheck.Worker.EndInvoke($updateCheck.Pending)) | Select-Object -First 1
+                    if (Test-ShadowNewer $found) {
+                        $updateButton.Content = "Обновить до $($found.Tag)"
+                        $updateButton.Background = [Windows.Media.BrushConverter]::new().ConvertFromString('#8A3FC4')
+                    }
+                } catch { } finally { $updateCheck.Worker.Dispose() }
+            })
+            $updateTimer.Start()
+        } catch { }
+    }
+
     if ($SelfTest) {
         . (Join-Path $PSScriptRoot 'SelfTest.ps1')
-        $window.Title = 'GS.SHADOW — проверка двух хранилищ'
+        $window.Title = 'GS.Shadow.Folder — проверка двух хранилищ'
         $window.ShowInTaskbar = $false
         $window.ShowActivated = $false
         $window.Add_ContentRendered({
