@@ -1,0 +1,6 @@
+dist/
+obj/
+*.exe
+*.dll
+*.ico
+Self-test.log
